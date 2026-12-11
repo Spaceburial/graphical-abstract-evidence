@@ -290,6 +290,30 @@ def verify_visual_evidence(content, evidence_map, derived_map):
         checked_numbers += len(numeric_tokens(str(text))) if text is not None else 0
         return len(problems) == before
 
+    def check_mapping(mapping, target_value, ids, location):
+        if not isinstance(mapping, dict) or "source_value" not in mapping:
+            problems.append(f"{location}: source-to-display mapping missing")
+            return
+        source_value = mapping.get("source_value")
+        check_numbers(source_value, ids, location + " source value")
+        try:
+            expected = float(source_value) * float(mapping.get("scale", 1)) + float(mapping.get("offset", 0))
+            if not math.isclose(float(target_value), expected, rel_tol=1e-9, abs_tol=1e-9):
+                problems.append(f"{location}: display geometry does not match declared mapping")
+        except (TypeError, ValueError):
+            problems.append(f"{location}: invalid numeric geometry mapping")
+
+    all_panel_ids = []
+    for panel in content.get("panels", []):
+        for evidence_id in panel.get("evidence_ids", []):
+            if evidence_id not in all_panel_ids:
+                all_panel_ids.append(evidence_id)
+    for field in ("title", "subtitle"):
+        ids = content.get(field + "_evidence_ids") or all_panel_ids
+        if content.get(field + "_evidence_ids"):
+            reference_check(ids, field, evidence_map, problems)
+        check_numbers(content.get(field), ids, field)
+
     for panel in content.get("panels", []):
         role = panel.get("role", "unknown")
         panel_ids = panel.get("evidence_ids", [])
@@ -301,21 +325,29 @@ def verify_visual_evidence(content, evidence_map, derived_map):
             reference_check(ids, location, evidence_map, problems)
             check_numbers(item.get("label"), ids, location + " label")
             check_numbers(item.get("value"), ids, location + " value", item.get("derived_id"))
+            check_numbers(item.get("unit"), ids, location + " unit")
         for relation in panel.get("relations", []):
             location = f"relation {role}:{relation.get('from')}->{relation.get('to')}"
             reference_check(relation.get("evidence_ids", []), location, evidence_map, problems)
             check_numbers(relation.get("label"), relation.get("evidence_ids", []), location + " label")
         for zone in panel.get("zones", []):
-            reference_check(zone.get("evidence_ids", []), f"zone {zone.get('id')}", evidence_map, problems)
+            zone_ids = zone.get("evidence_ids", [])
+            reference_check(zone_ids, f"zone {zone.get('id')}", evidence_map, problems)
+            check_numbers(zone.get("label"), zone_ids, f"zone {zone.get('id')} label")
         if panel.get("scale"):
             scale = panel["scale"]
             reference_check(scale.get("evidence_ids", []), f"scale {role}", evidence_map, problems)
             check_numbers(scale.get("label"), scale.get("evidence_ids", []), f"scale {role}")
+            if "length_pt" in scale:
+                check_mapping(scale.get("mapping"), scale.get("length_pt"), scale.get("evidence_ids", []), f"scale {role} length")
         chart = panel.get("chart")
         if chart:
+            for label_key in ("x_label", "y_label", "unit"):
+                check_numbers(chart.get(label_key), panel_ids, f"chart {role} {label_key}")
             for series in chart.get("series", []):
                 series_ids = series.get("evidence_ids", [])
                 reference_check(series_ids, f"series {series.get('name')}", evidence_map, problems)
+                check_numbers(series.get("name"), series_ids, f"series {series.get('name')} name")
                 for index, point in enumerate(series.get("points", []), 1):
                     location = f"chart {series.get('name')} point {index}"
                     ids = point.get("evidence_ids") or series_ids
@@ -333,16 +365,7 @@ def verify_visual_evidence(content, evidence_map, derived_map):
         elif operation.get("op") == "set_attribute":
             mapping = operation.get("mapping")
             if isinstance(mapping, dict) and "source_value" in mapping:
-                source_value = mapping.get("source_value")
-                scale = mapping.get("scale", 1)
-                offset = mapping.get("offset", 0)
-                check_numbers(source_value, ids, location + " source value")
-                try:
-                    expected = float(source_value) * float(scale) + float(offset)
-                    if not math.isclose(float(operation.get("value")), expected, rel_tol=1e-9, abs_tol=1e-9):
-                        problems.append(f"{location}: attribute value does not match declared geometry mapping")
-                except (TypeError, ValueError):
-                    problems.append(f"{location}: invalid numeric geometry mapping")
+                check_mapping(mapping, operation.get("value"), ids, location + " attribute")
             else:
                 raw_value = str(operation.get("value", "")).strip()
                 numeric_attribute = re.fullmatch(r"[-+−–]?(?:\d+(?:,\d{3})+|\d*\.\d+|\d+)(?:[eE][-+]?\d+)?(?:\s*(?:pt|px|mm|cm|in|deg|%))?", raw_value)

@@ -20,12 +20,12 @@ See [schema](schema/content.schema.json) and the explicitly synthetic [minimal e
 
 - `title`, canvas/export preferences, and `mode: generate`;
 - exactly four panels (`problem`, `method`, `result`, `conclusion`), each with one claim and no more than three independent visual elements;
-- source-bound entities/relations and, where appropriate, a real `bar`, `line`, or `scatter` chart;
+- source-bound entities/relations with existing same-panel item IDs and, where appropriate, a real `bar`, `line`, or `scatter` chart; a chart occupies its whole panel rather than silently displacing items;
 - `evidence` entries with stable source IDs, locators and verbatim quotes;
 - optional `contract_values` for case-specific keys that cannot be inferred safely;
 - optional explicit derived values, uncertainty, and changes.
 
-The renderer writes legend definitions from `encodings.json`; colors are checked and, if necessary, replaced to keep adjacent used category grayscale levels at least 0.12 apart under the reported Rec. 709 luma formula. Panel/item IDs, evidence IDs, and source hashes are embedded in the SVG metadata. No coordinate-based scientific scale is invented: a scale bar appears only when explicitly supplied with evidence.
+The renderer writes legend definitions from `encodings.json`; colors are checked and, if necessary, replaced to keep adjacent used category grayscale levels at least 0.12 apart under the reported Rec. 709 luma formula. Relation styles are shared between artwork and legends, and edges stop at actual item bounds. Panel/item IDs, evidence IDs, and source hashes are embedded in the SVG metadata. No coordinate-based scientific scale is invented: a line requires `length_pt` and a validated geometric mapping; otherwise only the sourced scale label is shown.
 
 A result-panel chart treats the chart as one visual element, not each datum as a separate panel element. Every plotted mark receives a `data_map.json` record with its series, original values, unit and evidence links. Error bars and significance marks are not synthesized.
 
@@ -48,7 +48,7 @@ Use `mode: edit` and supply:
 
 This is an edit-model fragment; the complete model must also contain the actual `E1`/`E2` evidence records and their verbatim locators. Numeric geometry uses `mapping` to distinguish the source datum from its display scale. `contract_values` and uncertainty/change records are optional.
 
-Supported operations are `set_text`, `set_attribute`, `remove`, and `add_text`. Targets are existing element IDs; `add_text` attaches to an existing parent ID. The checker compares every original node's tag, attributes, text and tail except within explicitly changed subtrees, and verifies designated `preserve_ids`. It refuses duplicate/missing IDs and records before/after values. A missing editable source is not silently replaced with a new design.
+Supported operations are `set_text`, `set_attribute`, `remove`, and `add_text`. Targets are existing element IDs; `add_text` attaches to an existing parent ID. The checker compares every original node's tag, attributes, text and tail except within explicitly changed subtrees, and verifies designated `preserve_ids`. It refuses duplicate/missing IDs, inherits the first `tspan`'s coordinates when replacing text, audits edited text size/canvas bounds, and records before/after values. A missing editable source is not silently replaced with a new design.
 
 ## Runtime outputs
 

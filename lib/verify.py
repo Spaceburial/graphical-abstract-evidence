@@ -1,7 +1,10 @@
 from pathlib import Path
+import math
+import re
 import xml.etree.ElementTree as ET
 
 from .svg import ROLES, luma
+from .fonts import TextMeasurer
 
 
 def check(name, passed, detail=""):
@@ -38,14 +41,25 @@ def validate_content_shape(content):
             checks.append(check(f"panel {role} contains 1–3 scientific visual elements", 1 <= visuals <= 3, {"count": visuals, "zones": len(panel.get("zones", []))}))
             if visuals < 1:
                 blocking.append(f"panel {role}: no visual element")
+            item_ids = [item.get("id") for item in panel.get("items", [])]
+            if len(item_ids) != len(set(item_ids)):
+                blocking.append(f"panel {role}: duplicate item IDs would overwrite scientific nodes")
             for item in panel.get("items", []):
                 if not item.get("id") or not str(item.get("label", "")).strip():
                     blocking.append(f"panel {role}: item id/label missing")
                 for coordinate in ("x", "y"):
-                    if coordinate in item and not 0 <= float(item[coordinate]) <= 1:
-                        blocking.append(f"item {item.get('id')}: {coordinate} outside normalized bounds")
+                    try:
+                        if coordinate in item and (not math.isfinite(float(item[coordinate])) or not 0 <= float(item[coordinate]) <= 1):
+                            blocking.append(f"item {item.get('id')}: {coordinate} outside normalized bounds")
+                    except (TypeError, ValueError):
+                        blocking.append(f"item {item.get('id')}: invalid {coordinate} coordinate")
+            for relation in panel.get("relations", []):
+                if relation.get("from") not in item_ids or relation.get("to") not in item_ids:
+                    blocking.append(f"panel {role}: relation {relation.get('from')}->{relation.get('to')} must reference existing item IDs")
             chart = panel.get("chart")
             if chart:
+                if panel.get("items") or panel.get("relations"):
+                    blocking.append(f"panel {role}: chart occupies its panel; move items/relations to another role to avoid dropping declared content")
                 if chart.get("type") not in {"bar", "line", "scatter"}:
                     blocking.append(f"panel {role}: unsupported chart type")
                 series = chart.get("series", [])
@@ -61,12 +75,24 @@ def validate_content_shape(content):
                     if not 1 <= len(points) <= 12:
                         blocking.append(f"series {entry.get('name')}: point count outside 1–12")
                     for point in points:
-                        if not isinstance(point.get("y"), (int, float)):
-                            blocking.append(f"series {entry.get('name')}: nonnumeric y value")
-                        if point.get("error") is not None and (not isinstance(point["error"], (int, float)) or point["error"] < 0):
+                        if not isinstance(point.get("y"), (int, float)) or not math.isfinite(float(point.get("y", 0))):
+                            blocking.append(f"series {entry.get('name')}: nonnumeric/nonfinite y value")
+                        if point.get("error") is not None and (not isinstance(point["error"], (int, float)) or not math.isfinite(float(point["error"])) or point["error"] < 0):
                             blocking.append(f"series {entry.get('name')}: invalid error value")
+            scale = panel.get("scale")
+            if scale:
+                if not str(scale.get("label", "")).strip():
+                    blocking.append(f"panel {role}: scale label missing")
+                if "length_pt" in scale:
+                    try:
+                        if not math.isfinite(float(scale["length_pt"])) or float(scale["length_pt"]) <= 0:
+                            blocking.append(f"panel {role}: scale length must be finite and positive")
+                    except (TypeError, ValueError):
+                        blocking.append(f"panel {role}: invalid scale length")
+                    if not isinstance(scale.get("mapping"), dict) or "source_value" not in scale.get("mapping", {}):
+                        blocking.append(f"panel {role}: a drawn scale bar requires a source-to-length mapping")
         evidence_count = len(content.get("evidence", []))
-        checks.append(check("minimum structured evidence count", evidence_count >= 5, {"count": evidence_count, "minimum": 5}))
+        checks.append(check("structured evidence present", evidence_count >= 1, {"count": evidence_count, "rule": "coverage and validity are checked for every scientific element; no arbitrary record quota"}))
     else:
         edit = content.get("edit", {})
         if not edit.get("source_svg"):
@@ -91,6 +117,78 @@ def verify_layout(layout_report, png_report, mode):
     white = png_report.get("white_space_ratio")
     checks.append(check("white space at least 8%", white is not None and white >= 0.08, {"measured": white, "white_pixel_threshold": "gray>=245"}))
     return checks
+
+
+def verify_edited_text(path, operations, font_choice):
+    """Audit only edited text; retain all untouched source geometry."""
+
+    def physical_pt(value, fallback_px):
+        match = re.fullmatch(r"\s*([-+]?(?:\d+(?:\.\d*)?|\.\d+))\s*(mm|cm|in|pt|px)?\s*", str(value or ""))
+        if not match:
+            return fallback_px * 0.75
+        number = float(match.group(1))
+        factor = {"mm": 72 / 25.4, "cm": 72 / 2.54, "in": 72.0, "pt": 1.0, "px": 0.75, None: 0.75}[match.group(2)]
+        return number * factor
+
+    try:
+        root = ET.parse(path).getroot()
+        view = [float(value) for value in re.split(r"[\s,]+", root.attrib.get("viewBox", "").strip()) if value]
+        if len(view) != 4:
+            return [not_applicable("edited text geometry", "source SVG has no usable viewBox; preserve original coordinates and inspect visually")]
+        vx, vy, vw, vh = view
+        pt_w, pt_h = physical_pt(root.attrib.get("width"), vw), physical_pt(root.attrib.get("height"), vh)
+        users_per_pt = max(vw / pt_w, vh / pt_h) if pt_w > 0 and pt_h > 0 else 0
+        by_id = {node.attrib["id"]: node for node in root.iter() if "id" in node.attrib}
+        parents = {child: parent for parent in root.iter() for child in list(parent)}
+        measurer = TextMeasurer(font_choice)
+        bounds_problems, size_problems, details, transformed = [], [], [], []
+        for operation in operations:
+            if operation.get("op") not in {"set_text", "add_text"}:
+                continue
+            target = operation.get("id") if operation.get("op") == "add_text" else operation.get("target")
+            node = by_id.get(target)
+            if node is None:
+                bounds_problems.append(f"{target}: edited text absent")
+                continue
+            chain = [node]
+            while chain[-1] in parents:
+                chain.append(parents[chain[-1]])
+            if any("transform" in ancestor.attrib for ancestor in chain):
+                transformed.append(target)
+            try:
+                x = float(str(node.attrib.get("x", vx)).replace(",", " ").split()[0])
+                y = float(str(node.attrib.get("y", vy)).replace(",", " ").split()[0])
+                size_raw = next((ancestor.attrib.get("font-size") for ancestor in chain if ancestor.attrib.get("font-size") is not None), None)
+                if size_raw is None:
+                    size = 12 * users_per_pt
+                else:
+                    size_match = re.fullmatch(r"\s*([-+]?(?:\d+(?:\.\d*)?|\.\d+))\s*(mm|cm|in|pt|px)?\s*", str(size_raw))
+                    if size_match is None:
+                        raise ValueError("unsupported edited font-size unit")
+                    size = float(size_match.group(1)) * ({"mm": 72 / 25.4, "cm": 72 / 2.54, "in": 72.0, "pt": 1.0, "px": 0.75, None: 0.0}[size_match.group(2)] * users_per_pt if size_match.group(2) else 1)
+            except (TypeError, ValueError, IndexError, AttributeError):
+                bounds_problems.append(f"{target}: invalid edited text coordinates/font size")
+                continue
+            value = " ".join("".join(node.itertext()).split())
+            width = measurer.width(value, size)
+            anchor = node.attrib.get("text-anchor", "start")
+            left = x if anchor == "start" else x - width / 2 if anchor == "middle" else x - width
+            right = left + width
+            top, bottom = y - size, y + 0.25 * size
+            if target not in transformed and (left < vx - 0.1 or right > vx + vw + 0.1 or top < vy - 0.1 or bottom > vy + vh + 0.1):
+                bounds_problems.append(f"{target}: measured box {[round(left, 2), round(top, 2), round(right, 2), round(bottom, 2)]} outside {view}")
+            if users_per_pt <= 0 or size / users_per_pt < 7 - 0.01:
+                size_problems.append(f"{target}: {round(size / users_per_pt, 3) if users_per_pt else 'uninspectable'} pt")
+            details.append({"id": target, "font_size_pt": round(size / users_per_pt, 3) if users_per_pt else None, "measured_box_user": [round(left, 2), round(top, 2), round(right, 2), round(bottom, 2)], "transform_geometry_inspectable": target not in transformed})
+        checks = []
+        if details and len(details) == len(transformed):
+            checks.append(not_applicable("edited text canvas bounds", {"transformed_targets_require_visual_inspection": transformed}))
+        else:
+            checks.append(check("edited text within SVG canvas", not bounds_problems, {"problems": bounds_problems, "edited_text": details}))
+        checks.append(check("edited text minimum 7 pt", not size_problems, {"problems": size_problems, "edited_text": details}))
+        return checks
+    except (OSError, ET.ParseError, ValueError) as exc:
+        return [check("edited text geometry inspection", False, str(exc))]
 
 
 def verify_svg(path, mode, preservation=None):

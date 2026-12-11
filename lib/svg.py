@@ -136,6 +136,27 @@ def data_fmt(value):
     return str(value) if isinstance(value, int) else repr(float(value))
 
 
+def relation_style(kind):
+    return {
+        "color": {"inhibit": "#9B3A3A", "activate": "#226C86", "bind": "#66548C", "transport": "#3C7658"}.get(kind, "#52636D"),
+        "dash": ' stroke-dasharray="5 3"' if kind == "transport" else "",
+        "width": 2.4 if kind == "transport" else 1.5,
+        "end": "bar" if kind == "inhibit" else "arrow",
+        "start": ' marker-start="url(#arrow-start)"' if kind == "bind" else "",
+    }
+
+
+def boundary_point(center, toward, size, padding=2.0):
+    dx, dy = toward[0] - center[0], toward[1] - center[1]
+    candidates = []
+    if abs(dx) > 1e-9:
+        candidates.append((size[0] / 2 + padding) / abs(dx))
+    if abs(dy) > 1e-9:
+        candidates.append((size[1] / 2 + padding) / abs(dy))
+    factor = min(candidates, default=0.0)
+    return center[0] + dx * factor, center[1] + dy * factor
+
+
 def nice_ticks(values, count=4):
     low = min(0.0, min(values))
     high = max(0.0, max(values))
@@ -207,28 +228,17 @@ class SVGRenderer:
         self.layers["nodes"].append(markup)
         self.report["shape_elements"].append({"id": element_id, "bbox": bbox})
 
-    def draw_relation(self, relation, start, end, panel_ids, panel_role, index):
-        x1, y1 = start
-        x2, y2 = end
-        dx, dy = x2 - x1, y2 - y1
-        length = math.hypot(dx, dy) or 1
-        ux, uy = dx / length, dy / length
-        x1, y1 = x1 + ux * 28, y1 + uy * 20
-        x2, y2 = x2 - ux * 28, y2 - uy * 20
-        if math.hypot(x2 - x1, y2 - y1) < 5:
-            x1, y1, x2, y2 = start[0], start[1], end[0], end[1]
+    def draw_relation(self, relation, start, end, sizes, panel_ids, panel_role, index):
+        x1, y1 = boundary_point(start, end, sizes[relation["from"]])
+        x2, y2 = boundary_point(end, start, sizes[relation["to"]])
         kind = relation.get("kind", "sequence")
-        color = {"inhibit": "#9B3A3A", "activate": "#226C86", "bind": "#66548C", "transport": "#3C7658"}.get(kind, "#52636D")
-        dash = ' stroke-dasharray="5 3"' if kind == "transport" else ""
-        width = 2.4 if kind == "transport" else 1.5
-        marker = "bar" if kind == "inhibit" else "arrow"
-        start_marker = ' marker-start="url(#arrow-start)"' if kind == "bind" else ""
+        style = relation_style(kind)
         evidence = ",".join(relation.get("evidence_ids", panel_ids))
         edge_id = self.unique_id(f"edge-{panel_role}-{index}-{relation.get('from', start[0])}-{relation.get('to', end[0])}")
-        self.layers["edges"].append(f'<line id="{edge_id}" data-evidence="{esc(evidence)}" data-relation="{esc(kind)}" x1="{x1:.2f}" y1="{y1:.2f}" x2="{x2:.2f}" y2="{y2:.2f}" stroke="{color}" stroke-width="{width}"{dash}{start_marker} marker-end="url(#{marker})"/>')
+        self.layers["edges"].append(f'<line id="{edge_id}" data-evidence="{esc(evidence)}" data-relation="{esc(kind)}" x1="{x1:.2f}" y1="{y1:.2f}" x2="{x2:.2f}" y2="{y2:.2f}" stroke="{style["color"]}" stroke-width="{style["width"]}"{style["dash"]}{style["start"]} marker-end="url(#{style["end"]})"/>')
         if relation.get("label"):
             mx, my = (x1 + x2) / 2, (y1 + y2) / 2
-            self.text(edge_id + "-label", relation["label"], mx - 35, my - 16, 70, 10, 7, color, 500, "middle", 1)
+            self.text(edge_id + "-label", relation["label"], mx - 35, my - 16, 70, 10, 7, style["color"], 500, "middle", 1)
 
     def render_items(self, panel, role, body):
         items = panel.get("items", [])
@@ -255,7 +265,7 @@ class SVGRenderer:
             relations = [{"from": items[i]["id"], "to": items[i + 1]["id"], "kind": "sequence", "evidence_ids": panel.get("evidence_ids", [])} for i in range(len(items) - 1)]
         for index, relation in enumerate(relations):
             if relation.get("from") in positions and relation.get("to") in positions:
-                self.draw_relation(relation, positions[relation["from"]], positions[relation["to"]], panel.get("evidence_ids", []), role, index)
+                self.draw_relation(relation, positions[relation["from"]], positions[relation["to"]], sizes, panel.get("evidence_ids", []), role, index)
         for index, item in enumerate(items):
             cx, cy = positions[item["id"]]
             node_w, node_h = sizes[item["id"]]
@@ -369,7 +379,7 @@ class SVGRenderer:
                     self.layers["nodes"].append(f'<rect id="{mark_id}" data-evidence="{esc(",".join(ids))}" data-series="{esc(series.get("name"))}" data-x="{esc(point["x"])}" data-y="{esc(point["y"])}" x="{x:.2f}" y="{min(y, zero):.2f}" width="{bar_w:.2f}" height="{height:.2f}" fill="{color}" stroke="#344955" stroke-width="0.5"/>')
                     self.report["shape_elements"].append({"id": mark_id, "bbox": [x, min(y, zero), bar_w, height], "evidence_ids": ids})
                     self.data_map.append({"mark": mark_id, "chart_type": "bar", "series": series.get("name"), "x": point["x"], "y": point["y"], "error": point.get("error"), "unit": chart.get("unit", ""), "evidence_ids": ids})
-                    label_y = ypos(point["y"]) + 2 if float(point["y"]) < 0 else ypos(point["y"]) - 10
+                    label_y = ypos(0) - 10 if float(point["y"]) < 0 else ypos(point["y"]) - 10
                     self.text(mark_id + "-value", data_fmt(point["y"]), x - 3, label_y, bar_w + 6, 9, 7, "#263F4C", 600, "middle", 1)
             else:
                 if chart.get("type") == "line" and len(coords) > 1:
@@ -385,7 +395,7 @@ class SVGRenderer:
                     x = mark_x(point["x"], series_index)
                     top, bottom = ypos(float(point["y"]) + float(point["error"])), ypos(float(point["y"]) - float(point["error"]))
                     self.layers["edges"].append(f'<line x1="{x:.2f}" y1="{top:.2f}" x2="{x:.2f}" y2="{bottom:.2f}" stroke="#344955" stroke-width="0.8"/><line x1="{x - 2:.2f}" y1="{top:.2f}" x2="{x + 2:.2f}" y2="{top:.2f}" stroke="#344955"/><line x1="{x - 2:.2f}" y1="{bottom:.2f}" x2="{x + 2:.2f}" y2="{bottom:.2f}" stroke="#344955"/>')
-        tick_categories = numbers if numeric_x else categories
+        tick_categories = numbers if continuous_x else categories
         for index, category in enumerate(tick_categories):
             x = axis_center(category)
             label = fmt(category) if isinstance(category, (int, float)) else str(category)
@@ -449,9 +459,15 @@ class SVGRenderer:
                 self.render_items(panel, role, body)
             if panel.get("scale"):
                 scale = panel["scale"]
-                sx, sy = x + panel_w - 48, y + panel_h - 15
-                self.layers["nodes"].append(f'<line x1="{sx:.2f}" y1="{sy:.2f}" x2="{sx + 28:.2f}" y2="{sy:.2f}" stroke="#273D48" stroke-width="2.2"/>')
-                self.text(f"scale-{role}", scale["label"], sx - 5, sy - 12, 38, 9, 7, "#273D48", 600, "middle", 1)
+                length = float(scale["length_pt"]) if "length_pt" in scale else None
+                right = x + panel_w - 15
+                sx = right - length if length is not None else right - 28
+                sy = y + panel_h - 15
+                scale_id = self.unique_id(f"scale-{role}")
+                if length is not None:
+                    self.layers["nodes"].append(f'<line id="{scale_id}-line" data-evidence="{esc(",".join(scale.get("evidence_ids", [])))}" x1="{sx:.2f}" y1="{sy:.2f}" x2="{right:.2f}" y2="{sy:.2f}" stroke="#273D48" stroke-width="2.2"/>')
+                self.text(scale_id + "-label", scale["label"], right - 38, sy - (12 if length is not None else 10), 38, 9, 7, "#273D48", 600, "middle", 1)
+                self.data_map.append({"mark": scale_id, "chart_type": "scale_bar" if length is not None else "scale_label", "label": scale["label"], "source_value": scale.get("mapping", {}).get("source_value") if length is not None else None, "display_length_pt": length, "mapping": scale.get("mapping") if length is not None else None, "evidence_ids": scale.get("evidence_ids", [])})
         used_relations = []
         for panel in self.content.get("panels", []):
             if panel.get("layout") == "flow" and "sequence" not in used_relations:
@@ -462,7 +478,8 @@ class SVGRenderer:
         legend_x = margin
         footer_y = h - footer_h + 6
         for kind in used_relations[:5]:
-            self.layers["edges"].append(f'<line x1="{legend_x:.2f}" y1="{footer_y + 4:.2f}" x2="{legend_x + 16:.2f}" y2="{footer_y + 4:.2f}" stroke="#52636D" stroke-width="1.3" marker-end="url(#{"bar" if kind == "inhibit" else "arrow"})"/>')
+            style = relation_style(kind)
+            self.layers["edges"].append(f'<line x1="{legend_x:.2f}" y1="{footer_y + 4:.2f}" x2="{legend_x + 16:.2f}" y2="{footer_y + 4:.2f}" stroke="{style["color"]}" stroke-width="{style["width"]}"{style["dash"]}{style["start"]} marker-end="url(#{style["end"]})"/>')
             label = self.layout["legend_labels"].get(kind, kind)
             self.text(f"footer-legend-{kind}", label, legend_x + 20, footer_y, 53, 10, 7, "#52636D", 400, "start", 1)
             legend_x += 75
@@ -537,6 +554,11 @@ def apply_svg_edits(source_path, edit, output_path):
         before = "".join(element.itertext()) if op == "set_text" else element.attrib.get(str(operation.get("name")), None)
         if op == "set_text":
             value = str(operation.get("value", ""))
+            first_span = next((child for child in element.iter() if child is not element and child.tag.split("}")[-1] == "tspan"), None)
+            if first_span is not None:
+                for coordinate in ("x", "y", "dx", "dy", "rotate"):
+                    if coordinate in first_span.attrib and coordinate not in element.attrib:
+                        element.set(coordinate, first_span.attrib[coordinate])
             for node in element.iter():
                 node.text = ""
                 if node is not element:

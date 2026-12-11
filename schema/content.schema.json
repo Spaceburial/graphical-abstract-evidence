@@ -7,6 +7,8 @@
     "mode": {"enum": ["generate", "edit"]},
     "title": {"type": "string", "minLength": 1},
     "subtitle": {"type": "string"},
+    "title_evidence_ids": {"type": "array", "items": {"type": "string"}},
+    "subtitle_evidence_ids": {"type": "array", "items": {"type": "string"}},
     "language": {"type": "string"},
     "font_family": {"type": "string"},
     "canvas": {
@@ -179,6 +181,16 @@
       "required": ["label", "evidence_ids"],
       "properties": {
         "label": {"type": "string"},
+        "length_pt": {"type": "number", "exclusiveMinimum": 0},
+        "mapping": {
+          "type": "object",
+          "required": ["source_value"],
+          "properties": {
+            "source_value": {"type": "number"},
+            "scale": {"type": "number", "default": 1},
+            "offset": {"type": "number", "default": 0}
+          }
+        },
         "evidence_ids": {"type": "array", "items": {"type": "string"}, "minItems": 1}
       }
     },

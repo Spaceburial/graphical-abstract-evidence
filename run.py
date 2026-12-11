@@ -32,6 +32,7 @@ from lib.verify import (
     validate_content_shape,
     verify_encodings,
     verify_exports,
+    verify_edited_text,
     verify_layout,
     verify_svg,
 )
@@ -505,9 +506,12 @@ def run(args):
         result["verification"].extend(verify_exports(export_report, canvas_mm, mode))
         if mode == "generate":
             result["verification"].extend(verify_layout(read_json(out / "layout_report.json"), export_report.get("png", {}), mode))
+        else:
+            result["verification"].extend(verify_edited_text(svg_path, content["edit"].get("operations", []), font))
         result["verification"].extend(verify_svg(svg_path, mode, preservation))
         result["verification"].extend(verify_encodings(result["encodings"], mode))
-        result["verification"].append(check("chart marks linked to source-data map", len(result["data_map"]) == sum(len(series.get("points", [])) for panel in content.get("panels", []) if panel.get("chart") for series in panel["chart"].get("series", [])), {"mapped_marks": len(result["data_map"])}))
+        expected_marks = sum(len(series.get("points", [])) for panel in content.get("panels", []) if panel.get("chart") for series in panel["chart"].get("series", [])) + sum(1 for panel in content.get("panels", []) if panel.get("scale"))
+        result["verification"].append(check("chart and scale elements linked to source-data map", len(result["data_map"]) == expected_marks, {"mapped_marks": len(result["data_map"]), "expected_chart_and_scale_elements": expected_marks}))
         result["export"] = {"backend": export_report.get("chain"), "requested_dpi": dpi, "canvas_mm": canvas_mm, "pdf_backend": export_report.get("pdf_backend"), "png_backend": export_report.get("png_backend")}
     if not result["artifact"]["editable_source"]:
         result["missing_information"].append({"field": "editable_source", "reason": "artwork not rendered; resolve blocking content errors"})

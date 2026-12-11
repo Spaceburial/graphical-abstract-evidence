@@ -9,6 +9,7 @@ import re
 import sys
 import time
 import traceback
+import xml.etree.ElementTree as ET
 
 from lib.caseio import (
     case_identifier,
@@ -507,11 +508,16 @@ def run(args):
         if mode == "generate":
             result["verification"].extend(verify_layout(read_json(out / "layout_report.json"), export_report.get("png", {}), mode))
         else:
-            result["verification"].extend(verify_edited_text(svg_path, content["edit"].get("operations", []), font))
+            edited_text_checks = verify_edited_text(svg_path, content["edit"].get("operations", []), font)
+            result["verification"].extend(edited_text_checks)
+            result["uncertainty"].extend({"type": "edited_text_visual_review_required", "detail": entry["detail"]} for entry in edited_text_checks if entry["result"] == "warning")
         result["verification"].extend(verify_svg(svg_path, mode, preservation))
         result["verification"].extend(verify_encodings(result["encodings"], mode))
         expected_marks = sum(len(series.get("points", [])) for panel in content.get("panels", []) if panel.get("chart") for series in panel["chart"].get("series", [])) + sum(1 for panel in content.get("panels", []) if panel.get("scale"))
-        result["verification"].append(check("chart and scale elements linked to source-data map", len(result["data_map"]) == expected_marks, {"mapped_marks": len(result["data_map"]), "expected_chart_and_scale_elements": expected_marks}))
+        svg_ids = {node.attrib["id"] for node in ET.parse(svg_path).getroot().iter() if "id" in node.attrib}
+        mapped_ids = [entry.get("mark") for entry in result["data_map"]]
+        dangling_marks = [mark for mark in mapped_ids if not mark or mark not in svg_ids]
+        result["verification"].append(check("chart and scale elements linked to real SVG IDs and source-data map", len(mapped_ids) == expected_marks and len(mapped_ids) == len(set(mapped_ids)) and not dangling_marks, {"mapped_marks": len(mapped_ids), "expected_chart_and_scale_elements": expected_marks, "missing_svg_ids": dangling_marks}))
         result["export"] = {"backend": export_report.get("chain"), "requested_dpi": dpi, "canvas_mm": canvas_mm, "pdf_backend": export_report.get("pdf_backend"), "png_backend": export_report.get("png_backend")}
     if not result["artifact"]["editable_source"]:
         result["missing_information"].append({"field": "editable_source", "reason": "artwork not rendered; resolve blocking content errors"})

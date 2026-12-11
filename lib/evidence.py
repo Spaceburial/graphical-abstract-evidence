@@ -339,15 +339,33 @@ def verify_visual_evidence(content, evidence_map, derived_map):
             reference_check(scale.get("evidence_ids", []), f"scale {role}", evidence_map, problems)
             check_numbers(scale.get("label"), scale.get("evidence_ids", []), f"scale {role}")
             if "length_pt" in scale:
-                check_mapping(scale.get("mapping"), scale.get("length_pt"), scale.get("evidence_ids", []), f"scale {role} length")
+                mapping = scale.get("mapping", {})
+                check_mapping(mapping, scale.get("length_pt"), scale.get("evidence_ids", []), f"scale {role} length")
+                try:
+                    source_value = float(mapping.get("source_value"))
+                    multiplier = float(mapping.get("scale", 1))
+                    offset = float(mapping.get("offset", 0))
+                    label_values = [float(token.replace(",", "")) for token in numeric_tokens(scale.get("label", ""))]
+                    if not math.isfinite(source_value) or source_value <= 0 or not math.isfinite(multiplier) or multiplier <= 0 or not math.isclose(offset, 0, abs_tol=1e-9):
+                        problems.append(f"scale {role}: source value and scale must be finite/positive with zero offset")
+                    if not any(math.isclose(source_value, token, rel_tol=1e-9, abs_tol=1e-9) for token in label_values):
+                        problems.append(f"scale {role}: source_value does not match a numeric token in the scale label")
+                except (TypeError, ValueError):
+                    problems.append(f"scale {role}: invalid source value, multiplier, or label")
         chart = panel.get("chart")
         if chart:
+            chart_ids = list(panel_ids)
+            for series in chart.get("series", []):
+                for evidence_id in series.get("evidence_ids", []) + [eid for point in series.get("points", []) for eid in point.get("evidence_ids", [])]:
+                    if evidence_id not in chart_ids:
+                        chart_ids.append(evidence_id)
             for label_key in ("x_label", "y_label", "unit"):
-                check_numbers(chart.get(label_key), panel_ids, f"chart {role} {label_key}")
+                check_numbers(chart.get(label_key), chart_ids, f"chart {role} {label_key}")
             for series in chart.get("series", []):
                 series_ids = series.get("evidence_ids", [])
                 reference_check(series_ids, f"series {series.get('name')}", evidence_map, problems)
-                check_numbers(series.get("name"), series_ids, f"series {series.get('name')} name")
+                series_label_ids = series_ids + [eid for point in series.get("points", []) for eid in point.get("evidence_ids", []) if eid not in series_ids]
+                check_numbers(series.get("name"), series_label_ids, f"series {series.get('name')} name")
                 for index, point in enumerate(series.get("points", []), 1):
                     location = f"chart {series.get('name')} point {index}"
                     ids = point.get("evidence_ids") or series_ids

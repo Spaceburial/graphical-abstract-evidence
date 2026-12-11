@@ -462,12 +462,14 @@ class SVGRenderer:
                 length = float(scale["length_pt"]) if "length_pt" in scale else None
                 right = x + panel_w - 15
                 sx = right - length if length is not None else right - 28
-                sy = y + panel_h - 15
+                sy = y + panel_h - 7
                 scale_id = self.unique_id(f"scale-{role}")
                 if length is not None:
                     self.layers["nodes"].append(f'<line id="{scale_id}-line" data-evidence="{esc(",".join(scale.get("evidence_ids", [])))}" x1="{sx:.2f}" y1="{sy:.2f}" x2="{right:.2f}" y2="{sy:.2f}" stroke="#273D48" stroke-width="2.2"/>')
-                self.text(scale_id + "-label", scale["label"], right - 38, sy - (12 if length is not None else 10), 38, 9, 7, "#273D48", 600, "middle", 1)
-                self.data_map.append({"mark": scale_id, "chart_type": "scale_bar" if length is not None else "scale_label", "label": scale["label"], "source_value": scale.get("mapping", {}).get("source_value") if length is not None else None, "display_length_pt": length, "mapping": scale.get("mapping") if length is not None else None, "evidence_ids": scale.get("evidence_ids", [])})
+                label_w = min(100, panel_w - 20)
+                label_center = sx + length / 2 if length is not None else right - 30
+                label_id = self.text(scale_id + "-label", scale["label"], label_center - label_w / 2, sy - 11, label_w, 9, 7, "#273D48", 600, "middle", 1)
+                self.data_map.append({"mark": scale_id + "-line" if length is not None else label_id, "chart_type": "scale_bar" if length is not None else "scale_label", "label": scale["label"], "source_value": scale.get("mapping", {}).get("source_value") if length is not None else None, "display_length_pt": length, "mapping": scale.get("mapping") if length is not None else None, "evidence_ids": scale.get("evidence_ids", [])})
         used_relations = []
         for panel in self.content.get("panels", []):
             if panel.get("layout") == "flow" and "sequence" not in used_relations:
@@ -555,15 +557,12 @@ def apply_svg_edits(source_path, edit, output_path):
         if op == "set_text":
             value = str(operation.get("value", ""))
             first_span = next((child for child in element.iter() if child is not element and child.tag.split("}")[-1] == "tspan"), None)
-            if first_span is not None:
-                for coordinate in ("x", "y", "dx", "dy", "rotate"):
-                    if coordinate in first_span.attrib and coordinate not in element.attrib:
-                        element.set(coordinate, first_span.attrib[coordinate])
             for node in element.iter():
                 node.text = ""
                 if node is not element:
                     node.tail = ""
-            element.text = value
+            # Keep the original text carrier so all tspan geometry and presentation attributes survive.
+            (first_span if first_span is not None else element).text = value
             allow_subtree(element)
         elif op == "set_attribute":
             name = operation.get("name")

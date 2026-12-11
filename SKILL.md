@@ -17,7 +17,7 @@ description: Create or source-preservingly edit an editable scientific graphical
 - Quotes occur in their cited source, page/row constraints hold, and displayed numbers are source-backed or reproducibly derived.
 - Legends are generated from encodings; adjacent category grayscale levels differ by at least 12%; relation lines terminate at actual node bounds.
 - Text remains live `<text>` in named SVG layers with stable element IDs; edited non-target SVG nodes are preserved, and edited text is checked for minimum size and canvas bounds.
-- A scale line requires `length_pt` plus a validated `{source_value, scale, offset}` mapping; a sourced scale label without a calibrated line is permitted.
+- A scale line requires `length_pt` plus a validated `{source_value, scale, offset}` mapping: positive source/multiplier, zero offset, and source value equal to a label number. A sourced scale label without a calibrated line is permitted.
 - Minimum text is 7 pt, content has no detected overflow/overlap, and measured white space is at least 8%.
 - PDF has one page with embedded fonts where inspectable; PNG has the requested raster size/DPI and is non-blank; previews reflect the same SVG.
 - `parse.status` and `case_status` are independent; every `output_contract` key is mirrored at the result root.

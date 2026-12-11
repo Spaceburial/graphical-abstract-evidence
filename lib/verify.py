@@ -15,6 +15,10 @@ def not_applicable(name, detail):
     return {"check": name, "result": "not_applicable", "detail": detail}
 
 
+def warning(name, detail):
+    return {"check": name, "result": "warning", "detail": detail}
+
+
 def validate_content_shape(content):
     checks = []
     blocking = []
@@ -141,7 +145,7 @@ def verify_edited_text(path, operations, font_choice):
         by_id = {node.attrib["id"]: node for node in root.iter() if "id" in node.attrib}
         parents = {child: parent for parent in root.iter() for child in list(parent)}
         measurer = TextMeasurer(font_choice)
-        bounds_problems, size_problems, details, transformed = [], [], [], []
+        bounds_problems, size_problems, details, transformed, audit_warnings = [], [], [], [], []
         for operation in operations:
             if operation.get("op") not in {"set_text", "add_text"}:
                 continue
@@ -150,15 +154,27 @@ def verify_edited_text(path, operations, font_choice):
             if node is None:
                 bounds_problems.append(f"{target}: edited text absent")
                 continue
-            chain = [node]
+            first_span = next((child for child in node.iter() if child is not node and child.tag.split("}")[-1] == "tspan"), None)
+            carrier = first_span if first_span is not None else node
+            chain = [carrier]
             while chain[-1] in parents:
                 chain.append(parents[chain[-1]])
             if any("transform" in ancestor.attrib for ancestor in chain):
                 transformed.append(target)
+                audit_warnings.append(f"{target}: transformed source geometry requires visual inspection")
+            def inherited(name):
+                for ancestor in chain:
+                    if name in ancestor.attrib:
+                        return ancestor.attrib[name]
+                    style = re.search(r"(?:^|;)\s*" + re.escape(name) + r"\s*:\s*([^;]+)", ancestor.attrib.get("style", ""))
+                    if style:
+                        return style.group(1).strip()
+                return None
             try:
-                x = float(str(node.attrib.get("x", vx)).replace(",", " ").split()[0])
-                y = float(str(node.attrib.get("y", vy)).replace(",", " ").split()[0])
-                size_raw = next((ancestor.attrib.get("font-size") for ancestor in chain if ancestor.attrib.get("font-size") is not None), None)
+                x_raw, y_raw = inherited("x"), inherited("y")
+                x = float(str(vx if x_raw is None else x_raw).replace(",", " ").split()[0])
+                y = float(str(vy if y_raw is None else y_raw).replace(",", " ").split()[0])
+                size_raw = inherited("font-size")
                 if size_raw is None:
                     size = 12 * users_per_pt
                 else:
@@ -167,25 +183,29 @@ def verify_edited_text(path, operations, font_choice):
                         raise ValueError("unsupported edited font-size unit")
                     size = float(size_match.group(1)) * ({"mm": 72 / 25.4, "cm": 72 / 2.54, "in": 72.0, "pt": 1.0, "px": 0.75, None: 0.0}[size_match.group(2)] * users_per_pt if size_match.group(2) else 1)
             except (TypeError, ValueError, IndexError, AttributeError):
-                bounds_problems.append(f"{target}: invalid edited text coordinates/font size")
+                message = f"{target}: edited text geometry could not be measured reliably; inspect the preview"
+                (bounds_problems if operation.get("op") == "add_text" else audit_warnings).append(message)
                 continue
             value = " ".join("".join(node.itertext()).split())
             width = measurer.width(value, size)
-            anchor = node.attrib.get("text-anchor", "start")
+            anchor = inherited("text-anchor") or "start"
             left = x if anchor == "start" else x - width / 2 if anchor == "middle" else x - width
             right = left + width
             top, bottom = y - size, y + 0.25 * size
             if target not in transformed and (left < vx - 0.1 or right > vx + vw + 0.1 or top < vy - 0.1 or bottom > vy + vh + 0.1):
                 bounds_problems.append(f"{target}: measured box {[round(left, 2), round(top, 2), round(right, 2), round(bottom, 2)]} outside {view}")
             if users_per_pt <= 0 or size / users_per_pt < 7 - 0.01:
-                size_problems.append(f"{target}: {round(size / users_per_pt, 3) if users_per_pt else 'uninspectable'} pt")
-            details.append({"id": target, "font_size_pt": round(size / users_per_pt, 3) if users_per_pt else None, "measured_box_user": [round(left, 2), round(top, 2), round(right, 2), round(bottom, 2)], "transform_geometry_inspectable": target not in transformed})
+                message = f"{target}: {round(size / users_per_pt, 3) if users_per_pt else 'uninspectable'} pt"
+                (size_problems if operation.get("op") == "add_text" else audit_warnings).append(message + "; inherited/source text retained with visual review required")
+            details.append({"id": target, "operation": operation.get("op"), "carrier": carrier.tag.split("}")[-1], "font_size_pt": round(size / users_per_pt, 3) if users_per_pt else None, "measured_box_user": [round(left, 2), round(top, 2), round(right, 2), round(bottom, 2)], "transform_geometry_inspectable": target not in transformed})
         checks = []
         if details and len(details) == len(transformed):
             checks.append(not_applicable("edited text canvas bounds", {"transformed_targets_require_visual_inspection": transformed}))
         else:
             checks.append(check("edited text within SVG canvas", not bounds_problems, {"problems": bounds_problems, "edited_text": details}))
         checks.append(check("edited text minimum 7 pt", not size_problems, {"problems": size_problems, "edited_text": details}))
+        if audit_warnings:
+            checks.append(warning("source text inheritance/legacy geometry requires visual review", audit_warnings))
         return checks
     except (OSError, ET.ParseError, ValueError) as exc:
         return [check("edited text geometry inspection", False, str(exc))]

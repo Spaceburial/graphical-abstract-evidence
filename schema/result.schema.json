@@ -29,7 +29,7 @@
       "items": {
         "type": "object",
         "required": ["check", "result"],
-        "properties": {"check": {"type": "string"}, "result": {"enum": ["pass", "fail", "not_applicable"]}, "detail": {}}
+        "properties": {"check": {"type": "string"}, "result": {"enum": ["pass", "fail", "warning", "not_applicable"]}, "detail": {}}
       }
     },
     "change_log": {"type": "array"},

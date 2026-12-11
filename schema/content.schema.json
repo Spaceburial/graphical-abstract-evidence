@@ -1,0 +1,226 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Source-bound graphical abstract content model",
+  "type": "object",
+  "required": ["mode", "evidence"],
+  "properties": {
+    "mode": {"enum": ["generate", "edit"]},
+    "title": {"type": "string", "minLength": 1},
+    "subtitle": {"type": "string"},
+    "language": {"type": "string"},
+    "font_family": {"type": "string"},
+    "canvas": {
+      "type": "object",
+      "properties": {
+        "width_mm": {"type": "number", "exclusiveMinimum": 80, "maximum": 500},
+        "height_mm": {"type": "number", "exclusiveMinimum": 60, "maximum": 500}
+      }
+    },
+    "exports": {
+      "type": "object",
+      "properties": {"dpi": {"type": "integer", "minimum": 150, "maximum": 600}}
+    },
+    "panels": {
+      "type": "array",
+      "maxItems": 4,
+      "items": {
+        "type": "object",
+        "required": ["role", "claim", "evidence_ids"],
+        "properties": {
+          "role": {"enum": ["problem", "method", "result", "conclusion"]},
+          "claim": {"type": "string", "minLength": 1},
+          "evidence_ids": {"type": "array", "items": {"type": "string"}, "minItems": 1},
+          "layout": {"enum": ["auto", "flow", "mechanism", "cards"]},
+          "items": {"type": "array", "maxItems": 3, "items": {"$ref": "#/$defs/item"}},
+          "relations": {"type": "array", "items": {"$ref": "#/$defs/relation"}},
+          "zones": {"type": "array", "maxItems": 3, "items": {"$ref": "#/$defs/zone"}},
+          "chart": {"$ref": "#/$defs/chart"},
+          "scale": {"$ref": "#/$defs/scale"}
+        }
+      }
+    },
+    "encodings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["channel", "field", "legend"],
+        "properties": {
+          "channel": {"enum": ["color", "length", "position", "line", "area", "brightness"]},
+          "field": {"type": "string"},
+          "legend": {"type": "string"},
+          "unit": {"type": "string"},
+          "mapping": {"type": "object"}
+        }
+      }
+    },
+    "evidence": {"type": "array", "items": {"$ref": "#/$defs/evidence"}},
+    "derived_values": {"type": "array", "items": {"$ref": "#/$defs/derived"}},
+    "contract_values": {"type": "object"},
+    "uncertainty": {"type": "array", "items": {"type": ["string", "object"]}},
+    "change_log": {"type": "array", "items": {"type": "object"}},
+    "edit": {
+      "type": "object",
+      "required": ["source_svg", "operations"],
+      "properties": {
+        "source_svg": {"type": "string"},
+        "preserve_ids": {"type": "array", "items": {"type": "string"}},
+        "operations": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/operation"}}
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {"properties": {"mode": {"const": "generate"}}},
+      "then": {"required": ["title", "panels"]}
+    },
+    {
+      "if": {"properties": {"mode": {"const": "edit"}}},
+      "then": {"required": ["edit"]}
+    }
+  ],
+  "$defs": {
+    "evidence": {
+      "type": "object",
+      "required": ["id", "claim", "source", "quote"],
+      "properties": {
+        "id": {"type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_.-]*$"},
+        "claim": {"type": "string", "minLength": 1},
+        "source": {"type": "string", "description": "source_id from source_index.json"},
+        "quote": {"type": "string", "minLength": 1},
+        "page": {"type": "integer", "minimum": 1},
+        "row": {"type": "integer", "minimum": 1},
+        "line": {"type": "integer", "minimum": 1},
+        "column": {"type": "string"},
+        "row_label": {"type": "string"},
+        "field": {"type": "string"},
+        "cell": {"type": "string"},
+        "section": {"type": "string"},
+        "figure": {"type": "string"}
+      }
+    },
+    "item": {
+      "type": "object",
+      "required": ["id", "label", "evidence_ids"],
+      "properties": {
+        "id": {"type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_.-]*$"},
+        "label": {"type": "string", "minLength": 1},
+        "kind": {"type": "string"},
+        "shape": {"enum": ["rounded", "circle", "hexagon", "cell", "molecule", "database", "document", "sample", "device"]},
+        "value": {"type": ["number", "string"]},
+        "unit": {"type": "string"},
+        "group": {"type": "string"},
+        "x": {"type": "number", "minimum": 0, "maximum": 1},
+        "y": {"type": "number", "minimum": 0, "maximum": 1},
+        "evidence_ids": {"type": "array", "items": {"type": "string"}, "minItems": 1},
+        "derived_id": {"type": "string"}
+      }
+    },
+    "relation": {
+      "type": "object",
+      "required": ["from", "to", "kind", "evidence_ids"],
+      "properties": {
+        "from": {"type": "string"},
+        "to": {"type": "string"},
+        "kind": {"enum": ["sequence", "activate", "inhibit", "bind", "transport", "measure"]},
+        "label": {"type": "string"},
+        "evidence_ids": {"type": "array", "items": {"type": "string"}, "minItems": 1}
+      }
+    },
+    "zone": {
+      "type": "object",
+      "required": ["id", "label", "x", "y", "w", "h", "evidence_ids"],
+      "properties": {
+        "id": {"type": "string"},
+        "label": {"type": "string"},
+        "x": {"type": "number", "minimum": 0, "maximum": 1},
+        "y": {"type": "number", "minimum": 0, "maximum": 1},
+        "w": {"type": "number", "exclusiveMinimum": 0, "maximum": 1},
+        "h": {"type": "number", "exclusiveMinimum": 0, "maximum": 1},
+        "evidence_ids": {"type": "array", "items": {"type": "string"}, "minItems": 1}
+      }
+    },
+    "chart": {
+      "type": "object",
+      "required": ["type", "y_label", "series"],
+      "properties": {
+        "type": {"enum": ["bar", "line", "scatter"]},
+        "x_label": {"type": "string"},
+        "y_label": {"type": "string"},
+        "unit": {"type": "string"},
+        "series": {
+          "type": "array", "minItems": 1, "maxItems": 4,
+          "items": {
+            "type": "object",
+            "required": ["name", "points", "evidence_ids"],
+            "properties": {
+              "name": {"type": "string"},
+              "evidence_ids": {"type": "array", "items": {"type": "string"}, "minItems": 1},
+              "points": {
+                "type": "array", "minItems": 1, "maxItems": 12,
+                "items": {
+                  "type": "object",
+                  "required": ["x", "y"],
+                  "properties": {
+                    "x": {"type": ["string", "number"]},
+                    "y": {"type": "number"},
+                    "error": {"type": "number", "minimum": 0},
+                    "evidence_ids": {"type": "array", "items": {"type": "string"}},
+                    "derived_id": {"type": "string"}
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "scale": {
+      "type": "object",
+      "required": ["label", "evidence_ids"],
+      "properties": {
+        "label": {"type": "string"},
+        "evidence_ids": {"type": "array", "items": {"type": "string"}, "minItems": 1}
+      }
+    },
+    "derived": {
+      "type": "object",
+      "required": ["id", "operation", "operands", "value", "evidence_ids"],
+      "properties": {
+        "id": {"type": "string"},
+        "operation": {"enum": ["difference", "ratio", "fold_change", "percent_change", "mean", "sum"]},
+        "operands": {"type": "array", "items": {"type": "number"}, "minItems": 1},
+        "value": {"type": "number"},
+        "formula": {"type": "string"},
+        "rounding_digits": {"type": "integer", "minimum": 0, "maximum": 12},
+        "evidence_ids": {"type": "array", "items": {"type": "string"}, "minItems": 1}
+      }
+    },
+    "operation": {
+      "type": "object",
+      "required": ["op", "target", "evidence_ids"],
+      "properties": {
+        "op": {"enum": ["set_text", "set_attribute", "remove", "add_text"]},
+        "target": {"type": "string"},
+        "name": {"type": "string"},
+        "value": {"type": ["string", "number"]},
+        "id": {"type": "string"},
+        "parent": {"type": "string"},
+        "x": {"type": "number"},
+        "y": {"type": "number"},
+        "font_size": {"type": "number", "minimum": 7},
+        "evidence_ids": {"type": "array", "items": {"type": "string"}, "minItems": 1},
+        "reason": {"type": "string"},
+        "mapping": {
+          "type": "object",
+          "required": ["source_value"],
+          "properties": {
+            "source_value": {"type": "number"},
+            "scale": {"type": "number", "default": 1},
+            "offset": {"type": "number", "default": 0}
+          }
+        },
+        "allow_descendant_effects": {"type": "boolean", "default": false}
+      }
+    }
+  }
+}

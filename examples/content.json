@@ -1,0 +1,77 @@
+{
+  "mode": "generate",
+  "title": "Treatment B and assay response",
+  "subtitle": "Illustrative synthetic model",
+  "language": "en",
+  "canvas": {"width_mm": 180, "height_mm": 120},
+  "exports": {"dpi": 300},
+  "panels": [
+    {
+      "role": "problem",
+      "claim": "Does treatment B improve assay response in the illustrative cell model?",
+      "evidence_ids": ["E1"],
+      "layout": "cards",
+      "items": [
+        {"id": "model", "label": "Illustrative cell model", "kind": "cell", "shape": "cell", "evidence_ids": ["E1"]},
+        {"id": "question", "label": "Assay response", "kind": "measurement", "shape": "rounded", "evidence_ids": ["E1"]}
+      ]
+    },
+    {
+      "role": "method",
+      "claim": "Treatment B was followed by a response assay.",
+      "evidence_ids": ["E2"],
+      "layout": "flow",
+      "items": [
+        {"id": "cells", "label": "Cell model", "kind": "cell", "shape": "cell", "evidence_ids": ["E2"]},
+        {"id": "treatment", "label": "Treatment B", "kind": "intervention", "shape": "hexagon", "evidence_ids": ["E2"]},
+        {"id": "assay", "label": "Response assay", "kind": "assay", "shape": "rounded", "evidence_ids": ["E2"]}
+      ]
+    },
+    {
+      "role": "result",
+      "claim": "Treatment B showed a higher assay response than the control.",
+      "evidence_ids": ["E3", "E4", "E5"],
+      "chart": {
+        "type": "bar",
+        "x_label": "Condition",
+        "y_label": "Assay response",
+        "unit": "%",
+        "series": [
+          {
+            "name": "Response",
+            "evidence_ids": ["E4", "E5"],
+            "points": [
+              {"x": "Control", "y": 42, "evidence_ids": ["E4"]},
+              {"x": "Treatment B", "y": 67, "evidence_ids": ["E5"]}
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "role": "conclusion",
+      "claim": "Treatment B warrants further testing in this model; no external generalization is made.",
+      "evidence_ids": ["E6"],
+      "layout": "cards",
+      "items": [
+        {"id": "next", "label": "Further testing", "kind": "next_step", "shape": "rounded", "evidence_ids": ["E6"]},
+        {"id": "scope", "label": "This model only", "kind": "scope", "shape": "document", "evidence_ids": ["E6"]}
+      ]
+    }
+  ],
+  "encodings": [
+    {"channel": "color", "field": "series", "legend": "Assay series"},
+    {"channel": "length", "field": "assay_response", "legend": "Bar length encodes assay response", "unit": "%"}
+  ],
+  "evidence": [
+    {"id": "E1", "claim": "The research question concerns treatment B and assay response in the illustrative cell model.", "source": "S1", "row": 3, "quote": "Research question: Whether treatment B improves assay response in the illustrative cell model was evaluated."},
+    {"id": "E2", "claim": "Treatment B preceded the response assay.", "source": "S1", "row": 4, "quote": "Method: The illustrative cell model received treatment B followed by a response assay."},
+    {"id": "E3", "claim": "The observed response direction was higher for treatment B.", "source": "S1", "row": 5, "quote": "Observed direction: Treatment B showed a higher assay response than the control."},
+    {"id": "E4", "claim": "The control assay response was 42 %.", "source": "S1", "row": 6, "column": "assay response", "quote": "Result row 1: Control had an assay response of 42 %."},
+    {"id": "E5", "claim": "The treatment B assay response was 67 %.", "source": "S1", "row": 7, "column": "assay response", "quote": "Result row 2: Treatment B had an assay response of 67 %."},
+    {"id": "E6", "claim": "The conclusion is limited to further testing in the illustrative model.", "source": "S1", "row": 8, "quote": "Conclusion: Treatment B warrants further testing in this illustrative model; no external generalization is made."}
+  ],
+  "uncertainty": ["Synthetic interface example; no biological inference or statistical comparison is implied."],
+  "change_log": [],
+  "contract_values": {}
+}

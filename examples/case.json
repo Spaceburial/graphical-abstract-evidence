@@ -1,0 +1,17 @@
+{
+  "case_id": "illustrative-synthetic-001",
+  "task_file": "task.md",
+  "materials": ["material.md"],
+  "output_contract": {
+    "properties": {
+      "case_id": {"type": "string"},
+      "case_status": {"type": "string"},
+      "figure_svg": {"type": "string", "description": "editable vector source"},
+      "figure_png": {"type": "string", "description": "300 dpi export"},
+      "figure_pdf": {"type": "string", "description": "single-page PDF"},
+      "source_map": {"type": "array"},
+      "verification": {"type": "array"}
+    },
+    "required": ["case_id", "case_status", "figure_svg", "figure_png", "figure_pdf", "source_map", "verification"]
+  }
+}

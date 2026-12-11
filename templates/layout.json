@@ -1,0 +1,34 @@
+{
+  "canvas_mm": [180, 120],
+  "margin_pt": 14.2,
+  "gutter_pt": 11.3,
+  "header_pt": 42.0,
+  "footer_pt": 27.0,
+  "title_pt": 15.0,
+  "subtitle_pt": 8.0,
+  "panel_title_pt": 10.0,
+  "claim_pt": 8.8,
+  "body_pt": 8.0,
+  "minimum_pt": 7.0,
+  "panel_roles": ["problem", "method", "result", "conclusion"],
+  "role_titles": {
+    "problem": "PROBLEM",
+    "method": "METHOD",
+    "result": "RESULT",
+    "conclusion": "CONCLUSION"
+  },
+  "role_colors": {
+    "problem": "#275D7A",
+    "method": "#2C7B73",
+    "result": "#9A641C",
+    "conclusion": "#654F85"
+  },
+  "legend_labels": {
+    "sequence": "sequence",
+    "activate": "activation",
+    "inhibit": "inhibition",
+    "bind": "binding",
+    "transport": "transport",
+    "measure": "measurement"
+  }
+}
